@@ -39,7 +39,7 @@ struct StatusPresentationTests {
         let waiting = StatusPresentation(status: .waitingForDongle, isPaused: false)
         let failed = StatusPresentation(status: .error(DongleError.notFound.localizedDescription), isPaused: false)
         #expect(failed == waiting)
-        #expect(waiting.detail == "Plug in the Xbox One wireless adapter.")
+        #expect(waiting.detail == "Plug in the wireless dongle.")
     }
 
     @Test func aBusyDongleSaysWhoToQuit() {

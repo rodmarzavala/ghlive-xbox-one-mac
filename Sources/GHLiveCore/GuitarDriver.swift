@@ -247,6 +247,10 @@ public final class GuitarDriver: ObservableObject {
             connectedAt = nil
             releaseInput(because: .disconnect)
         }
+        if transport.profile.isHID {
+            try await runHid(on: transport)
+            return
+        }
         gipSession = GipSession()
         let startPackets = gipSession.startPackets()
         try await send(startPackets, over: transport, failure: { .writeFailed($0) })
@@ -272,6 +276,89 @@ public final class GuitarDriver: ObservableObject {
         }
         keepAliveTask.cancel()
         if let failure = await keepAliveTask.value, !Task.isCancelled { throw failure }
+    }
+
+    /// HID profiles: no GIP handshake or framing. Send the enable ("poke") report first and re-send
+    /// it every `profile.pokeInterval` for the lifetime of the connection, then parse raw reports.
+    private func runHid(on transport: any PacketTransport) async throws {
+        guard let pokeData = transport.profile.pokeData, let interval = transport.profile.pokeInterval
+        else { throw DongleError.noGipInterface }
+        var nextPokeAt = now()
+        try await sendPoke(pokeData, over: transport)
+        nextPokeAt += interval
+        setStatus(.dongleReady)
+        connectedAt = now()
+        let reader = Task { try await readHidReports(from: transport) }
+        let pokeTask = Task {
+            do {
+                try await keepPoking(
+                    over: transport, pokeData: pokeData, interval: interval,
+                    initialNextPokeAt: nextPokeAt)
+            } catch is CancellationError {
+                return nil as Error?
+            } catch {
+                reader.cancel()
+                return error
+            }
+            return nil
+        }
+        defer { pokeTask.cancel() }
+        try await withTaskCancellationHandler {
+            try await reader.value
+        } onCancel: {
+            reader.cancel()
+        }
+        pokeTask.cancel()
+        if let failure = await pokeTask.value, !Task.isCancelled { throw failure }
+    }
+
+    private func readHidReports(from transport: any PacketTransport) async throws {
+        for try await data in transport.incomingPackets() {
+            handleHidReport(data)
+        }
+    }
+
+    private func keepPoking(
+        over transport: any PacketTransport, pokeData: Data, interval: TimeInterval,
+        initialNextPokeAt: TimeInterval
+    ) async throws {
+        var nextPokeAt = initialNextPokeAt
+        while true {
+            try await Task.sleep(for: timing.tick)
+            let time = now()
+            endEpisodeIfHealthy(at: time)
+            if time >= nextPokeAt {
+                nextPokeAt = time + interval
+                try await sendPoke(pokeData, over: transport)
+            }
+            releaseIfGuitarSilent(at: time)
+        }
+    }
+
+    private func sendPoke(_ data: Data, over transport: any PacketTransport) async throws {
+        do {
+            try await transport.write(data)
+        } catch {
+            report(error, as: { .writeFailed($0) })
+            throw error
+        }
+    }
+
+    private func handleHidReport(_ data: Data) {
+        let state: GuitarState
+        do {
+            state = try parseHidGuitarReport(data)
+        } catch {
+            if !hasWarnedAboutReports { log("ignoring malformed HID report: \(error)") }
+            hasWarnedAboutReports = true
+            return
+        }
+        reportedFailures.removeAll()
+        let controls = detector.detect(state)
+        lastReportAt = now()
+        setStatus(.guitarActive)
+        publish(GuitarSnapshot(state: state, controls: controls))
+        if !isPaused { sink.apply(state: state, controls: controls) }
     }
 
     private func readPackets(from transport: any PacketTransport) async throws {

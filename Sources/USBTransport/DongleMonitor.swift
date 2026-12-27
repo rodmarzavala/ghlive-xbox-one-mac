@@ -1,8 +1,9 @@
 import Foundation
 import IOKit
 
-/// Watches the registry for the dongle with `IOServiceAddMatchingNotification`: first-match for arrival,
-/// terminated for removal. This is what makes automatic reconnection possible.
+/// Watches the registry for every supported dongle (Xbox One, PS4, PS3/Wii U) with
+/// `IOServiceAddMatchingNotification`: first-match for arrival, terminated for removal.
+/// This is what makes automatic reconnection possible. Which profile arrived is decided at connect time.
 public struct DongleMonitor: DongleEventSource {
     private let log: @Sendable (String) -> Void
 
@@ -24,8 +25,8 @@ private final class Registration: @unchecked Sendable {
     private let continuation: AsyncStream<DongleEvent>.Continuation
     private let queue = DispatchQueue(label: "ghlive.monitor")
     private var port: IONotificationPortRef?
-    private var arrivedIterator = io_iterator_t()
-    private var removedIterator = io_iterator_t()
+    private var arrivedIterators: [io_iterator_t] = []
+    private var removedIterators: [io_iterator_t] = []
     private var retainedSelf: Unmanaged<Registration>?
 
     private let log: @Sendable (String) -> Void
@@ -43,16 +44,30 @@ private final class Registration: @unchecked Sendable {
             let context = Unmanaged.passRetained(self)
             retainedSelf = context
             // Removal first, so the arrival drain below cannot race a terminate that is already queued.
-            guard
-                register(
-                    kIOTerminatedNotification, callback: removedCallback, context: context, iterator: &removedIterator)
-            else { return }
-            drain(removedIterator, event: nil)
-            guard
-                register(
-                    kIOFirstMatchNotification, callback: arrivedCallback, context: context, iterator: &arrivedIterator)
-            else { return }
-            drain(arrivedIterator, event: .arrived)
+            var removed: [io_iterator_t] = []
+            for profile in DongleProfile.all {
+                var iterator = io_iterator_t()
+                guard
+                    register(
+                        kIOTerminatedNotification, callback: removedCallback, context: context,
+                        matching: profile.matchingDictionary(), iterator: &iterator)
+                else { return }
+                removed.append(iterator)
+                drain(iterator, event: nil)
+            }
+            self.removedIterators = removed
+            var arrived: [io_iterator_t] = []
+            for profile in DongleProfile.all {
+                var iterator = io_iterator_t()
+                guard
+                    register(
+                        kIOFirstMatchNotification, callback: arrivedCallback, context: context,
+                        matching: profile.matchingDictionary(), iterator: &iterator)
+                else { return }
+                arrived.append(iterator)
+                drain(iterator, event: .arrived)
+            }
+            self.arrivedIterators = arrived
         }
     }
 
@@ -60,11 +75,11 @@ private final class Registration: @unchecked Sendable {
         queue.async { [self] in
             if let port { IONotificationPortDestroy(port) }
             port = nil
-            for iterator in [arrivedIterator, removedIterator] where iterator != IO_OBJECT_NULL {
+            for iterator in arrivedIterators + removedIterators where iterator != IO_OBJECT_NULL {
                 IOObjectRelease(iterator)
             }
-            arrivedIterator = IO_OBJECT_NULL
-            removedIterator = IO_OBJECT_NULL
+            arrivedIterators = []
+            removedIterators = []
             retainedSelf?.release()
             retainedSelf = nil
         }
@@ -82,10 +97,11 @@ private final class Registration: @unchecked Sendable {
         _ type: String,
         callback: IOServiceMatchingCallback,
         context: Unmanaged<Registration>,
+        matching: NSMutableDictionary,
         iterator: inout io_iterator_t
     ) -> Bool {
         let status = IOServiceAddMatchingNotification(
-            port, type, DongleIdentity.matchingDictionary(), callback, context.toOpaque(), &iterator
+            port, type, matching, callback, context.toOpaque(), &iterator
         )
         guard status != KERN_SUCCESS else { return true }
         log("cannot watch for the dongle (\(type), kern_return 0x\(String(UInt32(bitPattern: status), radix: 16)))")

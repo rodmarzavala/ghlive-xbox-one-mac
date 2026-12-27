@@ -4,6 +4,11 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- PS4 (USB `1430:07BB`) and PS3/Wii U (`12BA:074B`) wireless dongles: HID input reports parsed into the same fret, strum, Hero Power, Pause, whammy and tilt controls, with the periodic enable ("poke") output report re-sent every 8 s (PS4) / 10 s (PS3/Wii U). The Xbox One dongle path is unchanged. Enable-report bytes follow GHLPokeMachine and GHL_HIDEmulator. `ghlive status` now lists whichever supported dongles are plugged in.
+
+
 ## [1.0.2] - 2026-10-08
 
 ### Added
