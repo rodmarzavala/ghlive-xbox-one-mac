@@ -10,6 +10,7 @@ struct RunOptions: Equatable {
 enum Command: Equatable {
     case run(RunOptions)
     case sniff
+    case status
     case printKeymap(KeymapPreset)
     case version
     case help
@@ -45,7 +46,8 @@ let usage = """
       run [--dry-run] [--verbose] [--keymap PATH]
                       Wait for the dongle and turn guitar input into key presses.
                       --dry-run prints the key events instead of posting them.
-      sniff           Print the raw GIP packets of the dongle.
+      sniff           Print the raw GIP packets of the dongle (Xbox One dongle).
+      status         Show which Guitar Hero Live dongles are plugged in (Xbox One, PS4, PS3/Wii U).
       keymap --print-default
                       Print the default (6-fret) keymap as JSON.
       keymap --print-preset \(KeymapPreset.names)
@@ -65,6 +67,7 @@ func parseArguments(_ arguments: [String]) throws -> Command {
     case "--help", "-h", "help": return .help
     case "run": return .run(try parseRunOptions(rest))
     case "sniff": return try requireNoOptions(rest, command: first, result: .sniff)
+    case "status": return try requireNoOptions(rest, command: first, result: .status)
     case "keymap": return try parseKeymapOptions(rest)
     default: throw ArgumentError.unknownCommand(first)
     }

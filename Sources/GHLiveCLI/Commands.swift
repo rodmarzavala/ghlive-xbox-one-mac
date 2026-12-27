@@ -48,7 +48,25 @@ func execute(_ command: Command) async -> Int32 {
         return await run(options)
     case .sniff:
         return await sniff()
+    case .status:
+        return status()
     }
+}
+
+/// Lists the supported dongles currently plugged in, without opening them.
+/// Exit 0 when at least one is present; 1 when none is.
+func status() -> Int32 {
+    let present = DongleProfile.presentProfiles()
+    if present.isEmpty {
+        printLine("No Guitar Hero Live dongle found. Plug in the Xbox One, PS4 or PS3/Wii U dongle.")
+        return ExitCode.failure
+    }
+    for profile in present {
+        printLine(
+            "\(profile.displayName): vendor 0x\(String(profile.vendorID, radix: 16)) "
+                + "product 0x\(String(profile.productID, radix: 16)) — plugged in")
+    }
+    return ExitCode.success
 }
 
 func keymapJSON(for preset: KeymapPreset) throws -> String {

@@ -56,6 +56,8 @@ final class FakeTransport: PacketTransport, @unchecked Sendable {
         (stream, continuation) = AsyncThrowingStream.makeStream(of: Data.self)
     }
 
+    var profile: DongleProfile = .xboxOne
+
     var written: [Data] { lock.withLock { writtenData } }
     var closed: Bool { lock.withLock { isClosed } }
     var stalledWriteCount: Int { lock.withLock { stalledWrites.count } }

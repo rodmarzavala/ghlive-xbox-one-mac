@@ -44,7 +44,7 @@ public struct StatusPresentation: Equatable, Sendable {
 
     /// One wording for "no dongle", whether the driver is waiting for it or failed to find it.
     private static let noDongle = StatusPresentation(
-        tone: .waiting, headline: "Waiting for the dongle", detail: "Plug in the Xbox One wireless adapter.")
+        tone: .waiting, headline: "Waiting for the dongle", detail: "Plug in the wireless dongle.")
 
     private static let retryHint = "GHLive retries every few seconds."
 

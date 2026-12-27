@@ -1,27 +1,22 @@
 import Foundation
 import IOKit
 
-/// USB identity of the Guitar Hero Live Xbox One dongle (Activision).
-public enum DongleIdentity {
-    public static let vendorID = 0x1430
-    public static let productID = 0x079B
-
-    /// A fresh matching dictionary (IOKit consumes it per call) for this dongle's USB device.
-    public static func matchingDictionary() -> NSMutableDictionary {
-        let matching = IOServiceMatching("IOUSBHostDevice") as NSMutableDictionary
-        matching["idVendor"] = vendorID
-        matching["idProduct"] = productID
-        return matching
-    }
-}
-
 /// A byte pipe to the dongle: one GIP message bundle per USB transfer in, raw bytes out.
+/// For HID profiles `write(_:)` sends the enable ("poke") output report (data without the report ID)
+/// and `incomingPackets()` yields raw HID reports (report-ID byte already stripped, if present).
 public protocol PacketTransport: Sendable {
+    /// Which dongle variant this connection serves; the driver branches on it.
+    var profile: DongleProfile { get }
     /// Finishes normally after `close()`; throws `DongleError.disconnected` when the dongle goes away.
     func incomingPackets() -> AsyncThrowingStream<Data, Error>
     func write(_ data: Data) async throws
     /// Aborts pending I/O and releases the device. Safe to call more than once.
     func close()
+}
+
+extension PacketTransport {
+    /// Default for transports that do not declare a profile (e.g. test fakes): the Xbox One dongle.
+    public var profile: DongleProfile { .xboxOne }
 }
 
 /// Opens a transport to the dongle, ready for the GIP handshake.

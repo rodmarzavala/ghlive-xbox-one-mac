@@ -86,7 +86,7 @@ public func parseGuitarReport(_ payload: Data) throws -> GuitarState {
     )
 }
 
-private func normalisedWhammy(_ raw: UInt8) -> Double {
+func normalisedWhammy(_ raw: UInt8) -> Double {
     let span = Double(GuitarReport.whammyPressed - GuitarReport.whammyReleased)
     return min(max((Double(raw) - Double(GuitarReport.whammyReleased)) / span, 0), 1)
 }

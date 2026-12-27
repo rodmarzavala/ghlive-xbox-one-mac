@@ -37,9 +37,22 @@ public final class DongleConnection: PacketTransport, @unchecked Sendable {
         self.inPipe = inPipe
     }
 
+    public var profile: DongleProfile { .xboxOne }
+
     public static func open() async throws -> DongleConnection {
         guard let service = findDeviceService() else { throw DongleError.notFound }
-        defer { IOObjectRelease(service) }
+        do {
+            let connection = try await open(service: service)
+            IOObjectRelease(service)
+            return connection
+        } catch {
+            IOObjectRelease(service)
+            throw error
+        }
+    }
+
+    /// Opens the GIP interface of an already-matched Xbox One device service (caller releases it).
+    public static func open(service: io_service_t) async throws -> DongleConnection {
         let queue = DispatchQueue(label: "ghlive.usb")
         let device = try wrapping("open device") {
             try IOUSBHostDevice(__ioService: service, options: [], queue: queue, interestHandler: nil)
@@ -205,11 +218,42 @@ private final class TransferBuffer: @unchecked Sendable {
 }
 
 /// Connects on demand; the `DongleConnecting` the driver uses on real hardware.
+/// Finds a supported dongle by VID/PID: Xbox One goes through raw USB (GIP), PS4 and PS3/Wii U
+/// through IOHIDManager (HID reports + periodic enable reports).
 public struct DongleConnector: DongleConnecting {
     public init() {}
 
     public func connect() async throws -> any PacketTransport {
-        try await DongleConnection.open()
+        for profile in DongleProfile.all {
+            let service = IOServiceGetMatchingService(kIOMainPortDefault, profile.matchingDictionary())
+            guard service != IO_OBJECT_NULL else { continue }
+            do {
+                let vendor = registryInt(service, "idVendor")
+                let product = registryInt(service, "idProduct")
+                guard let vendor, let product,
+                    DongleProfile.profile(
+                        forVendor: UInt16(truncatingIfNeeded: vendor),
+                        productID: UInt16(truncatingIfNeeded: product)) == profile
+                else {
+                    IOObjectRelease(service)
+                    continue
+                }
+                defer { IOObjectRelease(service) }
+                switch profile {
+                case .xboxOne: return try await DongleConnection.open(service: service)
+                case .ps4, .ps3WiiU: return try await HidDongleConnection.open(profile: profile)
+                }
+            } catch {
+                IOObjectRelease(service)
+                throw error
+            }
+        }
+        throw DongleError.notFound
+    }
+
+    private func registryInt(_ service: io_service_t, _ key: String) -> Int? {
+        let value = IORegistryEntryCreateCFProperty(service, key as CFString, kCFAllocatorDefault, 0)
+        return value?.takeRetainedValue() as? Int
     }
 }
 

@@ -35,7 +35,7 @@ macOS ships no driver for this dongle: it stays unconfigured and its LED never t
 ## Requirements
 
 - macOS 13 (Ventura) or newer, Apple Silicon or Intel (the app is universal).
-- A Guitar Hero Live guitar and its **Xbox One** wireless dongle (USB ID `1430:079B`).
+- A Guitar Hero Live guitar and its wireless dongle: **Xbox One** (`1430:079B`), **PS4** (`1430:07BB`) or **PS3/Wii U** (`12BA:074B`).
 - A game that lets you bind keyboard keys to guitar controls (Clone Hero and YARG do).
 
 ## Install

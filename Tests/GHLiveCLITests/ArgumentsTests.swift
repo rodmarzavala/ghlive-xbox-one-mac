@@ -40,6 +40,14 @@ struct ArgumentsTests {
         }
     }
 
+    @Test("status takes no options")
+    func status() throws {
+        #expect(try parseArguments(["status"]) == .status)
+        #expect(throws: ArgumentError.unknownOption("--verbose", command: "status")) {
+            try parseArguments(["status", "--verbose"])
+        }
+    }
+
     @Test("sniff takes no options")
     func sniff() throws {
         #expect(try parseArguments(["sniff"]) == .sniff)
